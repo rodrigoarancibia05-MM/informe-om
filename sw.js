@@ -1,8 +1,10 @@
 /* Modo sin conexion del formulario (solo cuando se abre desde el enlace https).
    Red primero, con consulta barata (304 si no cambio) y espera maxima de 5 s;
-   sin senal o red lenta: se usa la copia guardada en el telefono. */
-const CACHE = 'informe-om-v1';
+   sin senal o red lenta: se usa la copia guardada en el telefono.
+   Cada zona tiene su carpeta (informe-om/<zona>/) con su propio service worker y su propia copia:
+   este solo atiende los archivos de SU carpeta, no los de las subcarpetas de otras zonas. */
 const BASE = new URL('./', self.location).href;
+const CACHE = 'informe-om|' + BASE + '|v1';
 const INICIO = BASE + 'index.html';
 const ARCHIVOS = [INICIO, BASE + 'manifest.webmanifest', BASE + 'icono-192.png', BASE + 'icono-512.png'];
 
@@ -11,8 +13,9 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
+  // borra solo copias antiguas de esta misma carpeta (y la de la version anterior a las zonas)
   e.waitUntil(caches.keys()
-    .then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(ks => Promise.all(ks.filter(k => k !== CACHE && (k === 'informe-om-v1' || k.startsWith('informe-om|' + BASE + '|'))).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -23,7 +26,9 @@ function conLimite(p, ms) {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith(BASE)) return;
-  const esPagina = req.mode === 'navigate' || req.url === BASE || req.url === INICIO;
+  const resto = req.url.slice(BASE.length).split(/[?#]/)[0];
+  if (resto.includes('/')) return;   // subcarpeta (otra zona): la atiende su propio service worker o la red
+  const esPagina = req.mode === 'navigate' || resto === '' || resto === 'index.html';
   const clave = esPagina ? INICIO : req.url;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
